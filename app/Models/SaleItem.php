@@ -13,6 +13,7 @@ class SaleItem extends Model
         'product_name',
         'sku',
         'barcode',
+        'unit',
         'unit_price',
         'quantity',
         'subtotal',
@@ -20,8 +21,8 @@ class SaleItem extends Model
 
     protected $casts = [
         'unit_price' => 'decimal:2',
-        'quantity'   => 'decimal:3',
-        'subtotal'   => 'decimal:2',
+        'quantity' => 'decimal:3',
+        'subtotal' => 'decimal:2',
     ];
 
     public function sale(): BelongsTo

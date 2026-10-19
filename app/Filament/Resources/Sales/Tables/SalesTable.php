@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\Sales\Tables;
 
 use App\Filament\Resources\Sales\Actions\PrintTicketAction;
+use App\Filament\Resources\Sales\SaleResource;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Models\StockMovement;
 use App\Support\PaymentMethods;
 use Filament\Actions\BulkActionGroup;
@@ -33,6 +35,21 @@ class SalesTable
                 TextColumn::make('user.name')
                     ->label('Vendedor')
                     ->sortable(),
+                TextColumn::make('products_summary')
+                    ->label('Productos')
+                    ->state(function (Sale $record): string {
+                        $items = $record->items;
+                        $shown = $items->take(3)->map(fn (SaleItem $item): string => $item->product_name.' · '.Product::formatQuantityWithUnit(
+                            $item->quantity,
+                            $item->unit ?: $item->product?->unit,
+                        ));
+                        $extra = $items->count() - $shown->count();
+                        $summary = $shown->implode(', ');
+
+                        return $extra > 0 ? $summary." y {$extra} más" : $summary;
+                    })
+                    ->wrap()
+                    ->placeholder('Sin productos'),
                 TextColumn::make('payment_method')
                     ->label('Medio de pago')
                     ->badge()
@@ -91,6 +108,7 @@ class SalesTable
                         'cancelled' => 'Cancelada',
                     ]),
             ])
+            ->recordUrl(fn (Sale $record): string => SaleResource::getUrl('edit', ['record' => $record]))
             ->recordActions([
                 PrintTicketAction::make(),
                 EditAction::make(),

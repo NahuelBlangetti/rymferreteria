@@ -59,6 +59,8 @@ class CargarProductos extends Page
 
     public string $stockInput = '';
 
+    public string $unit = 'unidad';
+
     public bool $showForm = false;
 
     public bool $manualMode = false;
@@ -281,6 +283,7 @@ class CargarProductos extends Page
         $this->productName = '';
         $this->salePrice = '';
         $this->stockInput = '';
+        $this->unit = 'unidad';
         $this->lookupSource = null;
         $this->manualMode = false;
 
@@ -301,6 +304,7 @@ class CargarProductos extends Page
         $this->productName = '';
         $this->salePrice = '';
         $this->stockInput = '';
+        $this->unit = 'unidad';
         $this->lookupSource = null;
         $this->manualMode = true;
         $this->showForm = true;
@@ -339,7 +343,11 @@ class CargarProductos extends Page
             return;
         }
 
-        $stock = max(0, (int) str_replace(',', '.', $this->stockInput));
+        $unit = array_key_exists($this->unit, Product::UNIT_LABELS) ? $this->unit : 'unidad';
+        $rawStock = (float) str_replace(',', '.', $this->stockInput);
+        $stock = in_array($unit, Product::FRACTIONAL_UNITS, true)
+            ? round(max(0, $rawStock), 3)
+            : max(0, (int) $rawStock);
 
         $product = Product::create([
             'barcode' => $barcode,
@@ -348,7 +356,7 @@ class CargarProductos extends Page
             'cost_price' => 0,
             'stock' => $stock,
             'min_stock' => 0,
-            'unit' => 'unidad',
+            'unit' => $unit,
             'active' => true,
         ]);
 
@@ -357,7 +365,8 @@ class CargarProductos extends Page
             'id' => $product->id,
             'name' => $product->name,
             'price' => (float) $product->sale_price,
-            'stock' => (int) $product->stock,
+            'stock' => (float) $product->stock,
+            'unit' => $product->unit,
         ]);
         $this->recentProducts = array_slice($this->recentProducts, 0, 10);
 
@@ -407,6 +416,7 @@ class CargarProductos extends Page
         $this->productName = '';
         $this->salePrice = '';
         $this->stockInput = '';
+        $this->unit = 'unidad';
         $this->showForm = false;
         $this->lookupSource = null;
         $this->manualMode = false;

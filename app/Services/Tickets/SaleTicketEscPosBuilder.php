@@ -2,6 +2,7 @@
 
 namespace App\Services\Tickets;
 
+use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Support\PaymentMethods;
@@ -120,12 +121,15 @@ class SaleTicketEscPosBuilder
     private function itemLine(SaleItem $item): string
     {
         $qty = (float) $item->quantity;
-        $qtyLabel = $this->formatNumber($qty);
+        $fractional = in_array($item->unit, Product::FRACTIONAL_UNITS, true);
+        $qtyLabel = $fractional
+            ? $this->sanitize(Product::formatQuantityWithUnit($qty, $item->unit))
+            : $this->formatNumber($qty);
         $unitPrice = $this->formatNumber((float) $item->unit_price);
         $subtotal = $this->formatNumber((float) $item->subtotal);
         $productName = $this->sanitize($item->product_name);
 
-        $head = $qty == 1.0
+        $head = $qty == 1.0 && ! $fractional
             ? $productName
             : "{$qtyLabel} x {$productName}";
 
@@ -133,7 +137,7 @@ class SaleTicketEscPosBuilder
             return $this->padRight($head, self::WIDTH - mb_strlen($subtotal)).$subtotal."\n";
         }
 
-        $detail = $qty == 1.0 ? '' : "{$qtyLabel} x {$unitPrice}";
+        $detail = ($qty == 1.0 && ! $fractional) ? '' : "{$qtyLabel} x {$unitPrice}";
         $detailLine = $this->padRight($detail, self::WIDTH - mb_strlen($subtotal)).$subtotal."\n";
 
         return implode("\n", $this->wrap($head))."\n".$detailLine;

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Sales;
 use App\Filament\Resources\Sales\Pages\CreateSale;
 use App\Filament\Resources\Sales\Pages\EditSale;
 use App\Filament\Resources\Sales\Pages\ListSales;
+use App\Filament\Resources\Sales\RelationManagers\ItemsRelationManager;
 use App\Filament\Resources\Sales\Schemas\SaleForm;
 use App\Filament\Resources\Sales\Tables\SalesTable;
 use App\Models\Sale;
@@ -44,7 +45,7 @@ class SaleResource extends Resource
     public static function getRelations(): array
     {
         return [
-            //
+            ItemsRelationManager::class,
         ];
     }
 
@@ -59,6 +60,6 @@ class SaleResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with('payments');
+        return parent::getEloquentQuery()->with(['payments', 'items.product']);
     }
 }

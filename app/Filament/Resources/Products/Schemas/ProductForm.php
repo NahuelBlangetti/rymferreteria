@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Products\Schemas;
 
 use App\Models\CashRegister;
+use App\Models\Product;
 use App\Services\PaymentPriceCalculator;
 use App\Support\PaymentMethods;
 use App\Support\ProductBarcode;
@@ -69,20 +70,11 @@ class ProductForm
                             ->placeholder('Sin proveedor'),
                         Select::make('unit')
                             ->label('Unidad de medida')
-                            ->options([
-                                'unidad' => 'Unidad',
-                                'metro' => 'Metro',
-                                'm2' => 'Metro cuadrado',
-                                'kg' => 'Kilogramo',
-                                'g' => 'Gramo',
-                                'litro' => 'Litro',
-                                'caja' => 'Caja',
-                                'rollo' => 'Rollo',
-                                'par' => 'Par',
-                                'docena' => 'Docena',
-                            ])
+                            ->options(Product::UNIT_LABELS)
                             ->default('unidad')
-                            ->required(),
+                            ->required()
+                            ->live()
+                            ->helperText('Para aceite, pintura o solvente a granel elegí Litro: el stock y el precio son por litro.'),
                         Textarea::make('description')
                             ->label('Descripción')
                             ->columnSpanFull(),
@@ -128,7 +120,7 @@ class ProductForm
                             ->prefix('$')
                             ->columnSpanFull()
                             ->live(debounce: 600)
-                            ->helperText('Precio de efectivo y transferencia. Débito y crédito se calculan abajo.')
+                            ->helperText(fn (Get $get): string => 'Precio por '.mb_strtolower(Product::unitLabel($get('unit'))).' en efectivo y transferencia. Débito y crédito se calculan abajo.')
                             ->afterStateUpdated(function (Get $get, Set $set, $state): void {
                                 $cost = (float) ($get('cost_price') ?? 0);
                                 $sale = (float) $state;

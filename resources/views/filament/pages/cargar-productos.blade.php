@@ -318,9 +318,28 @@
                                     </div>
                                 </div>
 
+                                <div class="field-full">
+                                    <label class="mb-2.5 block text-sm font-medium text-gray-700 dark:text-gray-200">
+                                        Unidad de venta
+                                    </label>
+                                    <select
+                                        wire:model.live="unit"
+                                        class="carga-rapida-input fi-input block w-full rounded-xl border border-gray-300 bg-white px-4 text-sm text-gray-900 shadow-sm dark:border-white/15 dark:bg-gray-900 dark:text-white"
+                                    >
+                                        @foreach (\App\Models\Product::UNIT_LABELS as $value => $label)
+                                            <option value="{{ $value }}">{{ $label }}</option>
+                                        @endforeach
+                                    </select>
+                                    @if (in_array($unit, \App\Models\Product::FRACTIONAL_UNITS, true))
+                                        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                                            El precio y el stock son por {{ mb_strtolower(\App\Models\Product::unitLabel($unit)) }}. En la venta se carga la cantidad que lleva el cliente, por ejemplo 2,5.
+                                        </p>
+                                    @endif
+                                </div>
+
                                 <div>
                                     <label class="mb-2.5 block text-sm font-medium text-gray-700 dark:text-gray-200">
-                                        Precio de venta <span class="text-danger-500">*</span>
+                                        Precio por {{ mb_strtolower(\App\Models\Product::unitLabel($unit)) }} <span class="text-danger-500">*</span>
                                     </label>
                                     <div class="flex">
                                         <span class="carga-rapida-input inline-flex items-center rounded-l-xl border border-r-0 border-gray-300 bg-gray-100 px-4 text-sm font-medium text-gray-500 dark:border-white/15 dark:bg-white/5 dark:text-gray-400">$</span>
@@ -351,10 +370,10 @@
                                             wire:model="stockInput"
                                             wire:keydown.enter.prevent="saveProduct"
                                             type="number"
-                                            inputmode="numeric"
+                                            inputmode="{{ in_array($unit, \App\Models\Product::FRACTIONAL_UNITS, true) ? 'decimal' : 'numeric' }}"
                                             placeholder="0"
                                             min="0"
-                                            step="1"
+                                            step="{{ in_array($unit, \App\Models\Product::FRACTIONAL_UNITS, true) ? '0.001' : '1' }}"
                                             x-on:focus-stock.window="$nextTick(() => $el.focus())"
                                             class="carga-rapida-input fi-input block w-full min-w-0 rounded-r-xl border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900 shadow-sm transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 dark:border-white/15 dark:bg-gray-900 dark:text-white"
                                         />
@@ -457,7 +476,7 @@
                                             </span>
                                             @if (($recent['stock'] ?? 0) > 0)
                                                 <span class="text-xs text-gray-400 dark:text-gray-500">
-                                                    · {{ $recent['stock'] }} u.
+                                                    · {{ \App\Models\Product::formatQuantityWithUnit($recent['stock'], $recent['unit'] ?? 'unidad') }}
                                                 </span>
                                             @endif
                                         </div>

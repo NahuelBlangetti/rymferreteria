@@ -19,6 +19,19 @@ class Product extends Model
      */
     public const FRACTIONAL_UNITS = ['metro', 'm2', 'kg', 'g', 'litro'];
 
+    public const UNIT_LABELS = [
+        'unidad' => 'Unidad',
+        'metro' => 'Metro',
+        'm2' => 'Metro cuadrado',
+        'kg' => 'Kilogramo',
+        'g' => 'Gramo',
+        'litro' => 'Litro',
+        'caja' => 'Caja',
+        'rollo' => 'Rollo',
+        'par' => 'Par',
+        'docena' => 'Docena',
+    ];
+
     protected $fillable = [
         'category_id',
         'supplier_id',
@@ -72,6 +85,31 @@ class Product extends Model
     public static function formatQuantity(float|int|string|null $quantity): string
     {
         return rtrim(rtrim(number_format((float) $quantity, 3, ',', '.'), '0'), ',');
+    }
+
+    public static function unitLabel(?string $unit): string
+    {
+        return self::UNIT_LABELS[$unit] ?? 'Unidad';
+    }
+
+    public static function unitSuffix(?string $unit): string
+    {
+        return match ($unit) {
+            'litro' => 'L',
+            'metro' => 'm',
+            'm2' => 'm²',
+            'kg' => 'kg',
+            'g' => 'g',
+            default => '',
+        };
+    }
+
+    public static function formatQuantityWithUnit(float|int|string|null $quantity, ?string $unit): string
+    {
+        $formatted = self::formatQuantity($quantity);
+        $suffix = self::unitSuffix($unit);
+
+        return $suffix === '' ? $formatted : $formatted.' '.$suffix;
     }
 
     public function priceFor(?string $method = null): float

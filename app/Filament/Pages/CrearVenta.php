@@ -528,6 +528,7 @@ class CrearVenta extends Page
                         'product_name' => $item['name'],
                         'sku' => $product->sku,
                         'barcode' => $product->barcode,
+                        'unit' => $item['unit'] ?? $product->unit,
                         'unit_price' => $item['unit_price'],
                         'quantity' => $item['quantity'],
                         'subtotal' => $item['subtotal'],
