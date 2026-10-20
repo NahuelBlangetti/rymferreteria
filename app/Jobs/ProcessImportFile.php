@@ -375,7 +375,7 @@ class ProcessImportFile implements ShouldQueue
             // formatData=false evita fallar con imágenes embebidas (Drawing) u otros
             // objetos no convertibles a string (p. ej. logos en celdas).
             try {
-                foreach ($sheet->toArray(null, true, false, false) as $row) {
+                foreach ($sheet->toArray(null, false, false, false) as $row) {
                     $row = array_map(fn ($cell) => $this->cellToPlainText($cell), $row);
 
                     if (implode('', $row) === '') {

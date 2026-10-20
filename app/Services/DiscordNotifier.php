@@ -66,11 +66,10 @@ class DiscordNotifier
     public function notifyHttpError(int $status, string $url, string $method, ?string $user = null): void
     {
         $description = sprintf(
-            "**HTTP:** %s\n**URL:** %s\n**Método:** %s\n**Usuario:** %s",
+            "**HTTP:** %s\n**Ruta:** %s\n**Método:** %s",
             $status,
-            $url,
+            $this->pathOnly($url),
             $method,
-            $user ?? '—',
         );
 
         $this->notify(
@@ -85,11 +84,9 @@ class DiscordNotifier
         $request = request();
 
         $description = sprintf(
-            "**Mensaje:** %s\n**Archivo:** %s:%s\n**URL:** %s\n**Método:** %s",
-            $exception->getMessage(),
-            $exception->getFile(),
-            $exception->getLine(),
-            $request?->fullUrl() ?? '—',
+            "**Tipo:** %s\n**Ruta:** %s\n**Método:** %s",
+            $exception::class,
+            $this->pathOnly($request?->fullUrl()),
             $request?->method() ?? '—',
         );
 
@@ -102,5 +99,16 @@ class DiscordNotifier
             $description,
             0xED4245,
         );
+    }
+
+    private function pathOnly(?string $url): string
+    {
+        if ($url === null || $url === '') {
+            return '—';
+        }
+
+        $path = parse_url($url, PHP_URL_PATH);
+
+        return is_string($path) && $path !== '' ? $path : '—';
     }
 }

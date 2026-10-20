@@ -12,6 +12,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        if (str_starts_with((string) config('app.url'), 'https://')) {
+            \Illuminate\Support\Facades\URL::forceScheme('https');
+        }
+
         // La app es 100% en español: forzamos locale aunque el .env
         // o un config:cache viejo traigan "en" (evita notificaciones
         // de Filament como "Deleted" en lugar de "Borrado").

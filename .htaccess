@@ -1,0 +1,9 @@
+# Si este checkout queda bajo el document root de Apache, no entregar secretos ni código.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule (^|/)\.(env|git) - [F,L]
+    RewriteRule ^(storage|vendor|database|bootstrap|app|config|routes|tests|node_modules)(/|$) - [F,L]
+    RewriteRule ^(composer\.(json|lock)|package(-lock)?\.json|artisan|phpunit\.xml)$ - [F,L]
+</IfModule>
