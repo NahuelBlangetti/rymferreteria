@@ -14,6 +14,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
@@ -29,6 +30,12 @@ class ProductsTable
             ->recordUrl(null)
             ->recordAction('edit')
             ->columns([
+                ImageColumn::make('image')
+                    ->label('Foto')
+                    ->disk('public')
+                    ->imageHeight(40)
+                    ->square()
+                    ->checkFileExistence(false),
                 TextColumn::make('name')
                     ->label('Nombre')
                     ->searchable()

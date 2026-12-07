@@ -101,6 +101,13 @@
                                     type="button"
                                     class="flex w-full items-center gap-4 px-4 py-3 text-left transition hover:bg-primary-50 dark:hover:bg-primary-950/40 focus:outline-none focus:bg-primary-50"
                                 >
+                                    @if (! empty($product['image_url']))
+                                        <img
+                                            src="{{ $product['image_url'] }}"
+                                            alt=""
+                                            class="h-10 w-10 shrink-0 rounded-md object-cover bg-gray-100 dark:bg-gray-800"
+                                        >
+                                    @endif
                                     <div class="flex-1 min-w-0">
                                         <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
                                             {{ $product['name'] }}

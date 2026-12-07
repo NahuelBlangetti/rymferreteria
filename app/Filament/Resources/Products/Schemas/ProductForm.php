@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Services\PaymentPriceCalculator;
 use App\Support\PaymentMethods;
 use App\Support\ProductBarcode;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -47,6 +48,15 @@ class ProductForm
                     ->columnSpanFull()
                     ->columns(2)
                     ->schema([
+                        FileUpload::make('image')
+                            ->label('Foto')
+                            ->image()
+                            ->disk('public')
+                            ->directory('products')
+                            ->visibility('public')
+                            ->imagePreviewHeight('160')
+                            ->maxSize(4096)
+                            ->columnSpanFull(),
                         TextInput::make('name')
                             ->label('Nombre')
                             ->required()

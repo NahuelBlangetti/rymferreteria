@@ -16,6 +16,7 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
 
 class CrearVenta extends Page
@@ -138,10 +139,13 @@ class CrearVenta extends Page
             )
             ->orderBy('name')
             ->limit(8)
-            ->get(['id', 'name', 'sale_price', 'stock', 'unit', 'sku', 'barcode'])
+            ->get(['id', 'name', 'sale_price', 'stock', 'unit', 'sku', 'barcode', 'image'])
             ->map(function (Product $product): array {
                 $row = $product->only(['id', 'name', 'sale_price', 'stock', 'unit', 'sku', 'barcode']);
                 $row['sale_price'] = $this->priceForCart((float) $product->sale_price);
+                $row['image_url'] = filled($product->image)
+                    ? Storage::disk('public')->url($product->image)
+                    : null;
 
                 return $row;
             })
