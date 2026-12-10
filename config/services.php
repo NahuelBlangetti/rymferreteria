@@ -48,4 +48,24 @@ return [
         'stale_after_minutes' => (int) env('IMPORT_STALE_AFTER_MINUTES', 15),
     ],
 
+    /*
+    | Impresión remota: el print-agent corre en otra PC (la que tiene la
+    | impresora por USB) y le pide trabajos a Laravel por HTTP (modo pull).
+    | Laravel solo conoce destinos lógicos; el print-agent decide en qué
+    | impresora de Windows imprime cada destino.
+    */
+    'print_agent' => [
+        'remote_enabled' => (bool) env('PRINT_AGENT_REMOTE_ENABLED', false),
+        'token' => env('PRINT_AGENT_TOKEN'),
+
+        'labels' => [
+            'destination' => env('PRINT_AGENT_LABEL_DESTINATION', 'product_labels'),
+            'width_mm' => (float) env('PRINT_AGENT_LABEL_WIDTH_MM', 50),
+            'height_mm' => (float) env('PRINT_AGENT_LABEL_HEIGHT_MM', 30),
+            'dpi' => (int) env('PRINT_AGENT_LABEL_DPI', 203),
+            'default_copies' => (int) env('PRINT_AGENT_LABEL_DEFAULT_COPIES', 1),
+            'max_copies' => (int) env('PRINT_AGENT_LABEL_MAX_COPIES', 100),
+        ],
+    ],
+
 ];

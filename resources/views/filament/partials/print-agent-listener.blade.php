@@ -3,9 +3,12 @@
     Laravel corre en la nube y no puede llamar al agente directamente: el
     ESC/POS se genera server-side y se manda al navegador vía evento
     Livewire; el navegador (que sí corre en la PC del cliente) hace el
-    fetch al agente. Tickets de venta y etiquetas de producto usan el mismo
-    evento y la misma impresora de tickets — no hay impresora Zebra/ZPL en
-    este proyecto.
+    fetch al agente. Tickets de venta (y etiquetas de producto, si la
+    impresión remota está desactivada) usan este evento y la impresora de
+    tickets. Con PRINT_AGENT_REMOTE_ENABLED=true las etiquetas no pasan por
+    acá: van en ZPL a la cola print_jobs, que el print-agent de la PC con
+    la etiquetadora consulta por /api/print-agent (ver
+    docs/print-agent-remote-jobs.md).
 --}}
 @once
     <script>
