@@ -36,6 +36,9 @@ class CrearVenta extends Page
     // Búsqueda / escáner unificado
     public string $productQuery = '';
 
+    /** Búsqueda sin coincidencias, para mostrar el aviso después de vaciar el campo. */
+    public ?string $missedProductQuery = null;
+
     public array $searchResults = [];
 
     // Carrito
@@ -78,6 +81,22 @@ class CrearVenta extends Page
     {
         $query = trim($this->productQuery);
 
+        if ($query === '') {
+            $this->searchResults = [];
+
+            return;
+        }
+
+        // Un debounce atrasado puede reenviar el código que ya se descartó.
+        if ($this->missedProductQuery !== null && $query === $this->missedProductQuery) {
+            $this->productQuery = '';
+            $this->searchResults = [];
+
+            return;
+        }
+
+        $this->missedProductQuery = null;
+
         if (strlen($query) < 2) {
             $this->searchResults = [];
 
@@ -87,9 +106,9 @@ class CrearVenta extends Page
         $this->searchResults = $this->findProducts($query);
     }
 
-    public function addProduct(): void
+    public function addProduct(?string $query = null): void
     {
-        $query = trim($this->productQuery);
+        $query = trim($query ?? $this->productQuery);
 
         if ($query === '') {
             return;
@@ -100,31 +119,44 @@ class CrearVenta extends Page
             ->first();
 
         if ($exact) {
-            $this->resetProductSearch();
+            $this->resetProductSearch($query);
             $this->addToCart($exact->id);
             $this->dispatch('focus-product-search');
 
             return;
         }
 
-        if (strlen($query) >= 2 && empty($this->searchResults)) {
-            $this->searchResults = $this->findProducts($query);
-        }
+        $this->searchResults = strlen($query) >= 2 ? $this->findProducts($query) : [];
 
         if (count($this->searchResults) === 1) {
             $productId = $this->searchResults[0]['id'];
-            $this->resetProductSearch();
+            $this->resetProductSearch($query);
             $this->addToCart($productId);
             $this->dispatch('focus-product-search');
 
             return;
         }
 
+        if (count($this->searchResults) > 1) {
+            $this->productQuery = $query;
+            $this->missedProductQuery = null;
+
+            Notification::make()
+                ->title('Producto no encontrado')
+                ->body('Hay varios resultados. Seleccioná uno de la lista.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $this->resetProductSearch($query);
+        $this->missedProductQuery = $query;
+        $this->dispatch('focus-product-search');
+
         Notification::make()
             ->title('Producto no encontrado')
-            ->body(count($this->searchResults) > 1
-                ? 'Hay varios resultados. Seleccioná uno de la lista.'
-                : "No hay productos para \"{$query}\".")
+            ->body("No hay productos para \"{$query}\".")
             ->warning()
             ->send();
     }
@@ -153,10 +185,13 @@ class CrearVenta extends Page
             ->all();
     }
 
-    private function resetProductSearch(): void
+    private function resetProductSearch(?string $submittedQuery = null): void
     {
+        $query = $submittedQuery ?? $this->productQuery;
         $this->productQuery = '';
         $this->searchResults = [];
+        $this->missedProductQuery = null;
+        $this->dispatch('clear-product-search', query: $query);
     }
 
     // ── Carrito ────────────────────────────────────────────────────────

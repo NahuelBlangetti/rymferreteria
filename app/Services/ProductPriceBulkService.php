@@ -54,6 +54,46 @@ class ProductPriceBulkService
     }
 
     /**
+     * Calcula el costo, la venta y la ganancia resultantes sin guardar,
+     * para mostrar un ejemplo antes de aplicar el ajuste.
+     *
+     * @return array{cost: float, sale: float, margin: float}|null
+     */
+    public function preview(
+        float $cost,
+        float $sale,
+        float $margin,
+        float $percentage,
+        string $mode,
+        float $roundingStep = 0,
+        string $roundingMode = PriceRounding::MODE_UP,
+    ): ?array {
+        $product = new Product([
+            'cost_price' => $cost,
+            'sale_price' => $sale,
+            'margin_percentage' => $margin,
+        ]);
+
+        $changes = $this->calculateChanges(
+            $product,
+            1 + ($percentage / 100),
+            $mode,
+            $roundingStep,
+            $roundingMode,
+        );
+
+        if ($changes === null) {
+            return null;
+        }
+
+        return [
+            'cost' => (float) ($changes['cost_price'] ?? $cost),
+            'sale' => (float) $changes['sale_price'],
+            'margin' => (float) ($changes['margin_percentage'] ?? $margin),
+        ];
+    }
+
+    /**
      * @return array<string, float>|null
      */
     private function calculateChanges(

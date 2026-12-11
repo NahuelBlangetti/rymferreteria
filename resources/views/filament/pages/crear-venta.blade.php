@@ -26,7 +26,7 @@
 
     <div
         class="grid grid-cols-1 gap-6 lg:grid-cols-5"
-        x-data="{}"
+        x-data="{ ignoreProductSearchUntil: 0 }"
     >
         {{-- ══════════════════════════════════════════
              PANEL IZQUIERDO: Buscar / escanear producto
@@ -61,19 +61,22 @@
                                 </svg>
                             </span>
                             <input
-                                wire:model.live.debounce.300ms="productQuery"
-                                wire:keydown.enter.prevent="addProduct"
+                                x-ref="productSearch"
+                                wire:model="productQuery"
                                 type="text"
                                 placeholder="Apuntá el escáner aquí o buscá por nombre, SKU o código…"
                                 autocomplete="off"
                                 x-init="$el.focus()"
+                                x-on:input.debounce.300ms="if (Date.now() < ignoreProductSearchUntil) return; $wire.set('productQuery', $el.value)"
+                                x-on:keydown.enter.prevent="const value = $el.value; ignoreProductSearchUntil = Date.now() + 500; $wire.addProduct(value)"
                                 x-on:focus-product-search.window="$nextTick(() => $el.focus())"
+                                x-on:clear-product-search.window="if ($el.value === '' || $el.value === ($event.detail.query ?? '')) { $el.value = '' } $nextTick(() => $el.focus())"
                                 class="carga-rapida-input fi-input block w-full rounded-xl border border-gray-300 bg-white pl-10 pr-4 text-sm text-gray-900 shadow-sm transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 dark:border-white/15 dark:bg-white/5 dark:text-white dark:placeholder-gray-500"
                             />
                         </div>
 
                         <button
-                            wire:click="addProduct"
+                            x-on:click="ignoreProductSearchUntil = Date.now() + 500; $wire.addProduct($refs.productSearch.value)"
                             wire:loading.attr="disabled"
                             wire:target="addProduct"
                             type="button"
@@ -141,6 +144,11 @@
                                     />
                                 </button>
                             @endforeach
+                        </div>
+                    @elseif (filled($missedProductQuery))
+                        <div class="mt-4 rounded-xl border border-dashed border-gray-300 dark:border-white/10 px-4 py-6 text-center">
+                            <x-filament::icon icon="heroicon-o-face-frown" class="mx-auto h-8 w-8 text-gray-400" />
+                            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">No se encontraron productos para "{{ $missedProductQuery }}"</p>
                         </div>
                     @elseif (strlen(trim($productQuery)) >= 2)
                         <div class="mt-4 rounded-xl border border-dashed border-gray-300 dark:border-white/10 px-4 py-6 text-center">

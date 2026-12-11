@@ -8,14 +8,26 @@ use App\Services\ProductPriceBulkService;
 use App\Support\PriceRounding;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Database\Eloquent\Collection;
 
 class AdjustProductPricesAction
 {
+    /** Un precio que se mueve en cada opción: $1.694 → $1.690, $1.700 o $2.000. */
+    private const EXAMPLE_PRICE = 1694.0;
+
+    /** @var array<int, string> */
+    private const ROUNDING_CHOICES = [
+        0 => 'No redondear',
+        10 => 'A la decena',
+        100 => 'A la centena',
+        1000 => 'A $1.000',
+    ];
+
     public static function make(?int $fixedSupplierId = null): Action
     {
         return Action::make('adjustPrices')
@@ -23,9 +35,9 @@ class AdjustProductPricesAction
             ->icon('heroicon-o-arrow-trending-up')
             ->color('warning')
             ->modalHeading('Ajuste masivo de precios')
-            ->modalDescription('Actualizá los precios de todos los productos de un proveedor. Los cambios quedan registrados en el historial de precios.')
+            ->modalDescription('Aplica a todos los productos del proveedor.')
             ->modalSubmitActionLabel('Aplicar ajuste')
-            ->modalWidth('md')
+            ->modalWidth('xl')
             ->schema([
                 Select::make('supplier_id')
                     ->label('Proveedor')
@@ -46,7 +58,7 @@ class AdjustProductPricesAction
                     'percentage' => 30,
                     'mode' => ProductPriceBulkService::MODE_COST_KEEP_MARGIN,
                     'rounding_step' => 0,
-                    'rounding_mode' => PriceRounding::MODE_UP,
+                    'rounding_mode' => PriceRounding::MODE_NEAREST,
                 ];
             })
             ->action(function (array $data, $record = null) use ($fixedSupplierId): void {
@@ -54,7 +66,7 @@ class AdjustProductPricesAction
                 $percentage = (float) $data['percentage'];
                 $mode = $data['mode'];
                 $roundingStep = (float) ($data['rounding_step'] ?? 0);
-                $roundingMode = $data['rounding_mode'] ?? PriceRounding::MODE_UP;
+                $roundingMode = $data['rounding_mode'] ?? PriceRounding::MODE_NEAREST;
 
                 $updated = app(ProductPriceBulkService::class)->applyPercentage(
                     Product::query()->where('supplier_id', $supplierId),
@@ -76,7 +88,7 @@ class AdjustProductPricesAction
 
                 Notification::make()
                     ->title('Precios actualizados')
-                    ->body(self::successBody($updated, $percentage, $roundingStep, $roundingMode))
+                    ->body(self::successBody($updated, $percentage, $roundingStep))
                     ->success()
                     ->send();
             });
@@ -89,13 +101,14 @@ class AdjustProductPricesAction
             ->icon('heroicon-o-arrow-trending-up')
             ->color('warning')
             ->modalHeading('Ajustar precios de productos seleccionados')
+            ->modalDescription('Aplica a los productos que seleccionaste, uno o varios.')
             ->modalSubmitActionLabel('Aplicar ajuste')
-            ->modalWidth('md')
+            ->modalWidth('xl')
             ->schema(self::adjustmentFields())
             ->action(function (Collection $records, array $data): void {
                 $percentage = (float) $data['percentage'];
                 $roundingStep = (float) ($data['rounding_step'] ?? 0);
-                $roundingMode = $data['rounding_mode'] ?? PriceRounding::MODE_UP;
+                $roundingMode = $data['rounding_mode'] ?? PriceRounding::MODE_NEAREST;
 
                 $updated = app(ProductPriceBulkService::class)->applyPercentage(
                     $records,
@@ -107,7 +120,7 @@ class AdjustProductPricesAction
 
                 Notification::make()
                     ->title('Precios actualizados')
-                    ->body(self::successBody($updated, $percentage, $roundingStep, $roundingMode))
+                    ->body(self::successBody($updated, $percentage, $roundingStep))
                     ->success()
                     ->send();
             })
@@ -115,7 +128,7 @@ class AdjustProductPricesAction
     }
 
     /**
-     * @return array<int, Select|TextInput>
+     * @return array<int, Hidden|Radio|TextInput>
      */
     private static function adjustmentFields(): array
     {
@@ -129,32 +142,59 @@ class AdjustProductPricesAction
                 ->minValue(0.01)
                 ->maxValue(1000)
                 ->step(0.01),
-            Select::make('mode')
-                ->label('Aplicar sobre')
+            Radio::make('mode')
+                ->label('Qué precios subir')
                 ->required()
                 ->default(ProductPriceBulkService::MODE_COST_KEEP_MARGIN)
                 ->options([
-                    ProductPriceBulkService::MODE_COST_KEEP_MARGIN => 'Precio de costo (recalcular venta manteniendo margen %)',
-                    ProductPriceBulkService::MODE_SALE_ONLY => 'Solo precio de venta',
-                    ProductPriceBulkService::MODE_BOTH => 'Costo y venta (mismo % en ambos)',
+                    ProductPriceBulkService::MODE_COST_KEEP_MARGIN => 'El costo, y recalcular la venta con la misma ganancia %',
+                    ProductPriceBulkService::MODE_SALE_ONLY => 'Solo el precio de venta',
+                    ProductPriceBulkService::MODE_BOTH => 'El costo y la venta, el mismo porcentaje',
+                ])
+                ->descriptions([
+                    ProductPriceBulkService::MODE_COST_KEEP_MARGIN => 'Sube lo que te cuesta. La venta se arma de nuevo con la ganancia % del producto: no se multiplica el precio de hoy.',
+                    ProductPriceBulkService::MODE_SALE_ONLY => 'El costo queda igual. Solo sube lo que cobrás, y la ganancia queda más alta.',
+                    ProductPriceBulkService::MODE_BOTH => 'El costo de hoy y la venta de hoy suben el mismo porcentaje.',
                 ]),
-            Select::make('rounding_step')
-                ->label('Redondear precio de venta')
-                ->options(PriceRounding::STEPS)
+            Radio::make('rounding_step')
+                ->label('Redondear la venta')
+                ->options(self::ROUNDING_CHOICES)
+                ->descriptions(self::roundingDescriptions())
                 ->default(0)
-                ->required()
-                ->live()
-                ->helperText('Se aplica al precio de venta después del aumento. El costo no se redondea.'),
-            Select::make('rounding_mode')
-                ->label('Tipo de redondeo')
-                ->options(PriceRounding::MODES)
-                ->default(PriceRounding::MODE_UP)
-                ->required()
-                ->visible(fn (Get $get): bool => (int) ($get('rounding_step') ?? 0) > 0),
+                ->required(),
+            Hidden::make('rounding_mode')
+                ->default(PriceRounding::MODE_NEAREST),
         ];
     }
 
-    private static function successBody(int $updated, float $percentage, float $step, string $roundingMode): string
+    /**
+     * @return array<int, string>
+     */
+    private static function roundingDescriptions(): array
+    {
+        $from = PriceRounding::money(self::EXAMPLE_PRICE);
+        $descriptions = [
+            0 => 'El precio queda como da la cuenta.',
+        ];
+
+        foreach (array_keys(self::ROUNDING_CHOICES) as $step) {
+            if ((int) $step === 0) {
+                continue;
+            }
+
+            $to = PriceRounding::money(PriceRounding::round(
+                self::EXAMPLE_PRICE,
+                (float) $step,
+                PriceRounding::MODE_NEAREST,
+            ));
+
+            $descriptions[$step] = "{$from} pasa a {$to}.";
+        }
+
+        return $descriptions;
+    }
+
+    private static function successBody(int $updated, float $percentage, float $step): string
     {
         $body = "Se actualizaron {$updated} producto(s) con un aumento del {$percentage}%.";
 
@@ -162,9 +202,8 @@ class AdjustProductPricesAction
             return $body;
         }
 
-        $stepLabel = PriceRounding::STEPS[(int) $step] ?? "a \${$step}";
-        $modeLabel = PriceRounding::MODES[$roundingMode] ?? $roundingMode;
+        $stepLabel = self::ROUNDING_CHOICES[(int) $step] ?? "a \${$step}";
 
-        return $body." Redondeo de venta: {$stepLabel} · {$modeLabel}.";
+        return $body." Redondeo de venta: {$stepLabel}.";
     }
 }
