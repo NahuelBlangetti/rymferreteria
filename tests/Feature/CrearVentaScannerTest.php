@@ -21,6 +21,7 @@ class CrearVentaScannerTest extends TestCase
         Livewire::actingAs($user)
             ->test(CrearVenta::class)
             ->call('addProduct', '7790001002003')
+            ->assertDispatched('clear-product-search', query: '7790001002003')
             ->assertSet('productQuery', '')
             ->assertSet('missedProductQuery', '7790001002003')
             ->assertSet('searchResults', [])

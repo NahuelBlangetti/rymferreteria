@@ -62,21 +62,20 @@
                             </span>
                             <input
                                 x-ref="productSearch"
-                                wire:model="productQuery"
                                 type="text"
                                 placeholder="Apuntá el escáner aquí o buscá por nombre, SKU o código…"
                                 autocomplete="off"
                                 x-init="$el.focus()"
                                 x-on:input.debounce.300ms="if (Date.now() < ignoreProductSearchUntil) return; $wire.set('productQuery', $el.value)"
-                                x-on:keydown.enter.prevent="const value = $el.value; ignoreProductSearchUntil = Date.now() + 500; $wire.addProduct(value)"
+                                x-on:keydown.enter.prevent="const value = $el.value; $el.dataset.pendingQuery = value; ignoreProductSearchUntil = Date.now() + 500; $wire.addProduct(value)"
                                 x-on:focus-product-search.window="$nextTick(() => $el.focus())"
-                                x-on:clear-product-search.window="if ($el.value === '' || $el.value === ($event.detail.query ?? '')) { $el.value = '' } $nextTick(() => $el.focus())"
+                                x-on:clear-product-search.window="const query = $event.detail?.query ?? ''; const pending = $el.dataset.pendingQuery ?? ''; if ($el.value === '' || (pending !== '' && $el.value === pending) || (query !== '' && $el.value === query)) { $el.value = ''; $el.dataset.pendingQuery = '' } $nextTick(() => $el.focus())"
                                 class="carga-rapida-input fi-input block w-full rounded-xl border border-gray-300 bg-white pl-10 pr-4 text-sm text-gray-900 shadow-sm transition focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 dark:border-white/15 dark:bg-white/5 dark:text-white dark:placeholder-gray-500"
                             />
                         </div>
 
                         <button
-                            x-on:click="ignoreProductSearchUntil = Date.now() + 500; $wire.addProduct($refs.productSearch.value)"
+                            x-on:click="const input = $refs.productSearch; input.dataset.pendingQuery = input.value; ignoreProductSearchUntil = Date.now() + 500; $wire.addProduct(input.value)"
                             wire:loading.attr="disabled"
                             wire:target="addProduct"
                             type="button"
