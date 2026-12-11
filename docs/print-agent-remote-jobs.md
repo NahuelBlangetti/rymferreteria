@@ -207,6 +207,8 @@ pending ──claim──▶ processing ──complete──▶ completed
 - Medidas: `^PW400` × `^LL240` puntos = 50 × 30 mm a 203 dpi (`media` repite esos
   valores para logs y diagnóstico).
 - Detalles del ZPL:
+  - Contenido: nombre del producto (hasta 3 líneas), código de barras y el código
+    en texto. **Sin precio** (pedido del cliente, 2026-12-11).
   - `^CI0`: los textos se transliteran a ASCII (á→a, ñ→n). Los caracteres `^`, `~`
     y `_` de los nombres llegan escapados con `^FH` (`_5E`, `_7E`, `_5F`).
   - Código de barras Code 128 (`^BC`, subconjunto B, sin códigos de invocación)
@@ -222,10 +224,9 @@ Ejemplo de etiqueta de un producto con 2 copias:
 ^PW400
 ^LL240
 ^LH0,0
-^FO16,10^A0N,24,20^FB368,1,0,C^FH^FDMartillo galponero 500 g^FS
-^FO16,64^A0N,44,40^FB368,1,0,C^FH^FD$ 12.345,00^FS
-^BY2,2,86
-^FO22,114^BCN,86,N,N,N^FD7791234567893^FS
+^FO16,36^A0N,24,20^FB368,1,0,C^FH^FDMartillo galponero 500 g^FS
+^BY2,2,104
+^FO22,96^BCN,104,N,N,N^FD7791234567893^FS
 ^FO16,204^A0N,20,20^FB368,1,0,C^FH^FD7791234567893^FS
 ^PQ2
 ^XZ

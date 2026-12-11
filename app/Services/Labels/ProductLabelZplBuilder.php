@@ -13,9 +13,11 @@ use InvalidArgumentException;
  * mide 50 × 30 mm a 203 dpi = 400 × 240 puntos (ver
  * config/services.php → print_agent.labels).
  *
- * Distribución (de arriba hacia abajo): nombre en hasta 2 líneas, precio
- * en grande, código de barras Code 128 y el código en texto debajo. Las
- * copias van en el mismo ZPL (^PQ): el print-agent lo envía una sola vez.
+ * Distribución (de arriba hacia abajo): nombre en hasta 3 líneas, código
+ * de barras Code 128 y el código en texto debajo. No lleva precio (pedido
+ * del cliente, 2026-12-11): la etiqueta queda pegada en el producto y el
+ * precio cambia. Las copias van en el mismo ZPL (^PQ): el print-agent lo
+ * envía una sola vez.
  */
 class ProductLabelZplBuilder
 {
@@ -27,7 +29,7 @@ class ProductLabelZplBuilder
      */
     private const FONT0_CHAR_WIDTH = 0.62;
 
-    private const NAME_MAX_LINES = 2;
+    private const NAME_MAX_LINES = 3;
 
     /** Zona de silencio mínima de Code 128 a cada lado, en módulos. */
     private const QUIET_ZONE_MODULES = 10;
@@ -91,22 +93,17 @@ class ProductLabelZplBuilder
         $margin = $this->dots(2);
         $contentWidth = $this->widthDots - (2 * $margin);
 
-        // Nombre: hasta 2 líneas. El precio queda siempre a la misma altura
-        // aunque el nombre ocupe una sola, para que todas las etiquetas se
-        // vean iguales en la góndola.
+        // Nombre: hasta 3 líneas. El código de barras queda siempre a la
+        // misma altura aunque el nombre ocupe menos, para que todas las
+        // etiquetas se vean iguales.
         $nameHeight = $this->dots(3);
         $nameWidth = (int) round($nameHeight * 0.85);
         $lineGap = $this->dots(0.25);
         $nameTop = $this->dots(1.25);
 
-        $priceTop = $nameTop + (self::NAME_MAX_LINES * ($nameHeight + $lineGap)) + $lineGap;
-        $priceHeight = $this->dots(5.5);
-        $price = '$ '.number_format((float) $product->sale_price, 2, ',', '.');
-        $priceWidth = $this->fitFontWidth($price, (int) round($priceHeight * 0.9), $contentWidth);
-
         $codeTextHeight = $this->dots(2.5);
         $codeTextTop = $this->heightDots - $this->dots(2) - $codeTextHeight;
-        $barcodeTop = $priceTop + $priceHeight + $this->dots(0.75);
+        $barcodeTop = $nameTop + (self::NAME_MAX_LINES * ($nameHeight + $lineGap)) + $lineGap + $this->dots(0.75);
         $barcodeHeight = $codeTextTop - $this->dots(0.5) - $barcodeTop;
 
         if ($barcodeHeight < $this->dots(6)) {
@@ -124,14 +121,15 @@ class ProductLabelZplBuilder
         ];
 
         $nameChars = (int) floor($contentWidth / (self::FONT0_CHAR_WIDTH * $nameWidth));
-        $y = $nameTop;
+        $nameLines = $this->wrap($this->sanitize((string) $product->name), $nameChars, self::NAME_MAX_LINES);
 
-        foreach ($this->wrap($this->sanitize((string) $product->name), $nameChars, self::NAME_MAX_LINES) as $line) {
+        // Un nombre corto se centra en el espacio reservado para el nombre.
+        $y = $nameTop + intdiv((self::NAME_MAX_LINES - count($nameLines)) * ($nameHeight + $lineGap), 2);
+
+        foreach ($nameLines as $line) {
             $zpl[] = $this->textField($margin, $y, $contentWidth, $nameHeight, $nameWidth, $line);
             $y += $nameHeight + $lineGap;
         }
-
-        $zpl[] = $this->textField($margin, $priceTop, $contentWidth, $priceHeight, $priceWidth, $price);
 
         // Code 128 sin códigos de invocación (>;, >:): arranca en el
         // subconjunto B y codifica exactamente lo guardado en la base, que
@@ -194,21 +192,6 @@ class ProductLabelZplBuilder
         $data = self::escapeFieldData($this->sanitize($text));
 
         return "^FO{$x},{$y}^A0N,{$fontHeight},{$fontWidth}^FB{$width},1,0,C^FH^FD{$data}^FS";
-    }
-
-    /**
-     * Achica el ancho de la fuente si el texto (p. ej. un precio de 8
-     * cifras) no entra en una línea.
-     */
-    private function fitFontWidth(string $text, int $fontWidth, int $available): int
-    {
-        $estimated = strlen($text) * self::FONT0_CHAR_WIDTH * $fontWidth;
-
-        if ($estimated <= $available) {
-            return $fontWidth;
-        }
-
-        return max(1, (int) floor($available / (strlen($text) * self::FONT0_CHAR_WIDTH)));
     }
 
     /**

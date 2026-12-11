@@ -62,6 +62,7 @@ class RemotePrintJobsTest extends TestCase
         $this->assertStringContainsString('^PQ3', $job->content);
         $this->assertStringContainsString('^FD7791234567893^FS', $job->content);
         $this->assertStringContainsString('^FDMartillo _5EXZ _7EJA^FS', $job->content);
+        $this->assertStringNotContainsString('1.000,00', $job->content, 'La etiqueta adhesiva no lleva precio.');
         $this->assertSame(1, substr_count($job->content, '^XZ'), 'El nombre no debe poder cerrar el formato.');
     }
 
