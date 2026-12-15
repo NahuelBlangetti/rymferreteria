@@ -73,13 +73,19 @@ class CashRegister extends Model
 
     public function salesTotalByPaymentMethod(string $paymentMethod): float
     {
+        // Cada pago cuenta en la caja donde se movió el dinero: si a una venta
+        // de otra caja se le agregan o devuelven productos, la diferencia
+        // impacta en la caja abierta en ese momento.
         return (float) SalePayment::query()
+            ->where('cash_register_id', $this->id)
             ->where('method', $paymentMethod)
-            ->whereHas('sale', function ($query) {
-                $query->where('cash_register_id', $this->id)
-                    ->where('status', 'completed');
-            })
+            ->whereHas('sale', fn ($query) => $query->where('status', 'completed'))
             ->sum('amount');
+    }
+
+    public function salePayments(): HasMany
+    {
+        return $this->hasMany(SalePayment::class);
     }
 
     public function totalSales(): float

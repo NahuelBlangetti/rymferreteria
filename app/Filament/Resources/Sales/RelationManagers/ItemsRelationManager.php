@@ -2,8 +2,10 @@
 
 namespace App\Filament\Resources\Sales\RelationManagers;
 
+use App\Filament\Pages\CrearVenta;
 use App\Models\Product;
 use App\Models\SaleItem;
+use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -45,7 +47,15 @@ class ItemsRelationManager extends RelationManager
                     ->weight('bold'),
             ])
             ->paginated(false)
-            ->headerActions([])
+            ->headerActions([
+                // Cambio de productos (devuelve uno y se lleva otro), agregar o devolver:
+                // se hace en el POS para usar el escáner y los precios por medio de pago.
+                Action::make('modifySale')
+                    ->label('Modificar venta')
+                    ->icon('heroicon-o-arrow-path')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->status === 'completed')
+                    ->url(fn (): string => CrearVenta::getUrl(['venta' => $this->getOwnerRecord()->getKey()])),
+            ])
             ->recordActions([])
             ->toolbarActions([]);
     }

@@ -46,10 +46,10 @@ class EditCashRegister extends EditRecord
                 ->modalDescription('Esta acción no se puede deshacer.')
                 ->visible(fn (): bool => $this->record->status === 'closed')
                 ->action(function () {
-                    if ($this->record->sales()->exists()) {
+                    if ($this->record->sales()->exists() || $this->record->salePayments()->exists()) {
                         Notification::make()
                             ->title('No se puede eliminar esta caja')
-                            ->body('La caja tiene ventas asociadas. Reasignales una caja antes de eliminarla.')
+                            ->body('La caja tiene ventas o cobros de ventas modificadas asociados.')
                             ->danger()
                             ->send();
 

@@ -9,6 +9,7 @@ class SalePayment extends Model
 {
     protected $fillable = [
         'sale_id',
+        'cash_register_id',
         'method',
         'amount',
     ];
@@ -20,5 +21,11 @@ class SalePayment extends Model
     public function sale(): BelongsTo
     {
         return $this->belongsTo(Sale::class);
+    }
+
+    /** Caja en la que entró (o salió, si el monto es negativo) el dinero. */
+    public function cashRegister(): BelongsTo
+    {
+        return $this->belongsTo(CashRegister::class);
     }
 }

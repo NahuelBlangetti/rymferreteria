@@ -48,10 +48,28 @@ class Sale extends Model
 
             if ($sale->payment_method !== PaymentMethods::MIXED && $sale->payments()->doesntExist()) {
                 $sale->payments()->create([
+                    'cash_register_id' => $sale->cash_register_id,
                     'method' => $sale->payment_method,
                     'amount' => $sale->total,
                 ]);
             }
+        });
+
+        static::updated(function (Sale $sale) {
+            if (! $sale->wasChanged('cash_register_id')) {
+                return;
+            }
+
+            // Reasignar la caja de la venta mueve también los pagos que estaban en la caja anterior.
+            $previous = $sale->getOriginal('cash_register_id');
+
+            $sale->payments()
+                ->when(
+                    $previous === null,
+                    fn ($query) => $query->whereNull('cash_register_id'),
+                    fn ($query) => $query->where('cash_register_id', $previous),
+                )
+                ->update(['cash_register_id' => $sale->cash_register_id]);
         });
     }
 
@@ -84,6 +102,7 @@ class Sale extends Model
 
         foreach ($parts as $part) {
             $this->payments()->create([
+                'cash_register_id' => $this->cash_register_id,
                 'method' => $part['method'],
                 'amount' => $part['amount'],
             ]);
@@ -98,6 +117,81 @@ class Sale extends Model
         ]);
     }
 
+    /**
+     * Suma un cobro (monto positivo) o una devolución (monto negativo) a la
+     * venta, en la caja donde se movió el dinero. Se acumula sobre el pago del
+     * mismo medio y caja si ya existe.
+     */
+    public function addPayment(string $method, float $amount, ?int $cashRegisterId): void
+    {
+        $amount = round($amount, 2);
+
+        if (abs($amount) < 0.005) {
+            return;
+        }
+
+        $payment = $this->payments()
+            ->where('method', $method)
+            ->when(
+                $cashRegisterId === null,
+                fn ($query) => $query->whereNull('cash_register_id'),
+                fn ($query) => $query->where('cash_register_id', $cashRegisterId),
+            )
+            ->first();
+
+        if (! $payment) {
+            $this->payments()->create([
+                'cash_register_id' => $cashRegisterId,
+                'method' => $method,
+                'amount' => $amount,
+            ]);
+
+            return;
+        }
+
+        $newAmount = round((float) $payment->amount + $amount, 2);
+
+        if (abs($newAmount) < 0.005) {
+            $payment->delete();
+
+            return;
+        }
+
+        $payment->update(['amount' => $newAmount]);
+    }
+
+    /** Recalcula payment_method según los medios con saldo distinto de cero. */
+    public function syncPaymentMethod(): void
+    {
+        $methods = array_keys($this->paymentTotalsByMethod(fresh: true));
+
+        if ($methods === []) {
+            return;
+        }
+
+        $this->updateQuietly([
+            'payment_method' => count($methods) > 1 ? PaymentMethods::MIXED : $methods[0],
+        ]);
+    }
+
+    /**
+     * Total por medio de pago, sumando todas las cajas (y restando devoluciones).
+     *
+     * @return array<string, float>
+     */
+    public function paymentTotalsByMethod(bool $fresh = false): array
+    {
+        $payments = $this->relationLoaded('payments') && ! $fresh
+            ? $this->payments
+            : $this->payments()->orderBy('id')->get();
+
+        return $payments
+            ->groupBy('method')
+            ->map(fn ($group): float => round((float) $group->sum('amount'), 2))
+            ->reject(fn (float $amount): bool => abs($amount) < 0.005)
+            ->all();
+    }
+
     public function paymentLabel(): string
     {
         return PaymentMethods::label($this->payment_method);
@@ -105,21 +199,19 @@ class Sale extends Model
 
     public function paymentSummary(): string
     {
-        $payments = $this->relationLoaded('payments')
-            ? $this->payments
-            : $this->payments()->get();
+        $totals = $this->paymentTotalsByMethod();
 
-        if ($payments->isEmpty()) {
+        if ($totals === []) {
             return $this->paymentLabel();
         }
 
-        if ($payments->count() === 1) {
-            return PaymentMethods::label($payments->first()->method);
+        if (count($totals) === 1) {
+            return PaymentMethods::label(array_key_first($totals));
         }
 
-        return $payments
-            ->map(fn (SalePayment $payment) => PaymentMethods::label($payment->method)
-                .' '.CashRegister::formatMoney((float) $payment->amount))
+        return collect($totals)
+            ->map(fn (float $amount, string $method) => PaymentMethods::label($method)
+                .' '.CashRegister::formatMoney($amount))
             ->implode(' · ');
     }
 

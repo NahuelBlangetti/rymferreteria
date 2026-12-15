@@ -2,22 +2,27 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\Sales\SaleResource;
 use App\Models\CashRegister;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockMovement;
 use App\Services\PaymentPriceCalculator;
+use App\Services\Sales\SaleModificationService;
 use App\Services\Tickets\SaleTicketEscPosBuilder;
 use App\Support\PaymentMethods;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Url;
 
 class CrearVenta extends Page
 {
@@ -57,11 +62,175 @@ class CrearVenta extends Page
     // Número de venta creada (para confirmación)
     public ?string $lastSaleNumber = null;
 
+    /**
+     * Venta ya registrada que se está modificando (cambio de productos: el
+     * cliente devuelve algo y/o se lleva otra cosa). Null = venta nueva.
+     */
+    #[Url(as: 'venta')]
+    public ?int $editingSaleId = null;
+
+    /** @var array<int|string, float|int|string> id de línea de la venta => cantidad que vuelve */
+    public array $returnQuantities = [];
+
+    public function mount(): void
+    {
+        if ($this->editingSaleId === null) {
+            return;
+        }
+
+        $sale = Sale::find($this->editingSaleId);
+
+        if ($sale?->status === 'completed') {
+            return;
+        }
+
+        $this->editingSaleId = null;
+
+        Notification::make()
+            ->title('No se puede modificar esa venta')
+            ->body($sale ? 'Solo se pueden modificar ventas completadas.' : 'La venta no existe.')
+            ->warning()
+            ->send();
+    }
+
+    public function getTitle(): string|Htmlable
+    {
+        $sale = $this->editingSale;
+
+        return $sale ? "Modificar venta {$sale->sale_number}" : static::$title;
+    }
+
+    #[Computed]
+    public function editingSale(): ?Sale
+    {
+        return $this->editingSaleId
+            ? Sale::with('items.product')->find($this->editingSaleId)
+            : null;
+    }
+
     // ── Getters reactivos ──────────────────────────────────────────────
 
     public function getSubtotal(): float
     {
         return collect($this->cartItems)->sum('subtotal');
+    }
+
+    /** Valor de lo que devuelve el cliente, al precio que pagó. */
+    public function getReturnCredit(): float
+    {
+        $credit = 0.0;
+
+        foreach ($this->editingSale?->items ?? [] as $item) {
+            $quantity = $this->returnQuantityFor($item);
+
+            if ($quantity > 0) {
+                $credit += $item->returnCredit($quantity);
+            }
+        }
+
+        return round($credit, 2);
+    }
+
+    /** Diferencia del cambio: positiva se cobra, negativa se devuelve. */
+    public function getAmountDue(): float
+    {
+        return round($this->getSubtotal() - $this->getReturnCredit(), 2);
+    }
+
+    /** Monto que se reparte entre los medios de pago seleccionados. */
+    public function getChargeTotal(): float
+    {
+        return $this->editingSaleId !== null
+            ? max($this->getAmountDue(), 0.0)
+            : round($this->getSubtotal(), 2);
+    }
+
+    public function isRefund(): bool
+    {
+        return $this->editingSaleId !== null && $this->getAmountDue() <= -0.01;
+    }
+
+    public function hasPendingChanges(): bool
+    {
+        if ($this->cartItems !== []) {
+            return true;
+        }
+
+        foreach ($this->editingSale?->items ?? [] as $item) {
+            if ($this->returnQuantityFor($item) > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function canConfirm(): bool
+    {
+        if ($this->editingSaleId === null) {
+            return $this->paymentCoversTotal();
+        }
+
+        if (! $this->hasPendingChanges()) {
+            return false;
+        }
+
+        $due = $this->getAmountDue();
+
+        if (abs($due) < 0.01) {
+            return true;
+        }
+
+        return $due < 0
+            ? count($this->selectedPaymentMethods) === 1
+            : $this->paymentCoversTotal();
+    }
+
+    public function returnQuantityFor(SaleItem $item): float
+    {
+        $quantity = (float) str_replace(',', '.', (string) ($this->returnQuantities[$item->id] ?? 0));
+
+        return max(0.0, min($quantity, (float) $item->quantity));
+    }
+
+    public function updatedReturnQuantities(mixed $value, string $key): void
+    {
+        $item = $this->editingSale?->items->firstWhere('id', (int) $key);
+
+        if (! $item) {
+            unset($this->returnQuantities[$key]);
+
+            return;
+        }
+
+        $quantity = round((float) str_replace(',', '.', (string) $value), 3);
+        $quantity = $item->isFractional() ? $quantity : (float) (int) $quantity;
+        $this->returnQuantities[$key] = max(0.0, min($quantity, (float) $item->quantity));
+
+        $this->keepSingleRefundMethod();
+        $this->redistributePaymentAmounts();
+    }
+
+    public function returnWholeLine(int $itemId): void
+    {
+        $item = $this->editingSale?->items->firstWhere('id', $itemId);
+
+        if (! $item) {
+            return;
+        }
+
+        $this->returnQuantities[$itemId] = (float) $item->quantity;
+        $this->keepSingleRefundMethod();
+        $this->redistributePaymentAmounts();
+    }
+
+    /** La diferencia a devolver sale de un solo medio. */
+    private function keepSingleRefundMethod(): void
+    {
+        if ($this->isRefund() && count($this->selectedPaymentMethods) > 1) {
+            $this->selectedPaymentMethods = [$this->selectedPaymentMethods[0]];
+            $this->repriceCart();
+        }
     }
 
     public function getCartCount(): float
@@ -333,6 +502,9 @@ class CrearVenta extends Page
                 fn (string $selected): bool => $selected !== $method
             ));
             unset($this->paymentAmounts[$method]);
+        } elseif ($this->isRefund()) {
+            // Devolución de la diferencia: un solo medio, se reemplaza el elegido.
+            $this->selectedPaymentMethods = [$method];
         } else {
             $this->selectedPaymentMethods[] = $method;
         }
@@ -364,7 +536,7 @@ class CrearVenta extends Page
             return;
         }
 
-        $this->paymentAmounts[$other] = round($this->getSubtotal() - (float) str_replace(',', '.', (string) $value), 2);
+        $this->paymentAmounts[$other] = round($this->getChargeTotal() - (float) str_replace(',', '.', (string) $value), 2);
     }
 
     public function isPaymentMethodSelected(string $method): bool
@@ -394,7 +566,7 @@ class CrearVenta extends Page
             }
         }
 
-        return abs($this->getPaymentPartsTotal() - $this->getSubtotal()) < 0.01;
+        return abs($this->getPaymentPartsTotal() - $this->getChargeTotal()) < 0.01;
     }
 
     /**
@@ -402,7 +574,7 @@ class CrearVenta extends Page
      */
     public function resolvedPaymentParts(): array
     {
-        $total = round($this->getSubtotal(), 2);
+        $total = $this->getChargeTotal();
 
         if (count($this->selectedPaymentMethods) === 1) {
             return [[
@@ -457,7 +629,7 @@ class CrearVenta extends Page
             return;
         }
 
-        $total = round($this->getSubtotal(), 2);
+        $total = $this->getChargeTotal();
 
         if ($count === 1) {
             $this->paymentAmounts[$methods[0]] = $total;
@@ -482,6 +654,12 @@ class CrearVenta extends Page
 
     public function confirmSale(): void
     {
+        if ($this->editingSaleId !== null) {
+            $this->confirmSaleModification();
+
+            return;
+        }
+
         if (empty($this->cartItems)) {
             Notification::make()->title('El carrito está vacío')->warning()->send();
 
@@ -617,6 +795,131 @@ class CrearVenta extends Page
             ->body('El stock fue actualizado automáticamente.')
             ->success()
             ->persistent()
+            ->send();
+    }
+
+    /**
+     * Cambio sobre una venta existente: reintegra lo que vuelve, descuenta lo
+     * que se lleva y cobra o devuelve solo la diferencia.
+     */
+    private function confirmSaleModification(): void
+    {
+        if (! $this->hasPendingChanges()) {
+            Notification::make()
+                ->title('No hay cambios para registrar')
+                ->body('Indicá qué devuelve el cliente y/o escaneá lo que se lleva.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $due = $this->getAmountDue();
+
+        if ($due >= 0.01) {
+            if ($this->selectedPaymentMethods === []) {
+                Notification::make()->title('Seleccioná cómo paga la diferencia')->warning()->send();
+
+                return;
+            }
+
+            if (! $this->paymentCoversTotal()) {
+                Notification::make()
+                    ->title('El pago mixto no cubre la diferencia')
+                    ->body('La suma de las partes tiene que ser igual a la diferencia a cobrar.')
+                    ->warning()
+                    ->send();
+
+                return;
+            }
+
+            $paymentParts = $this->resolvedPaymentParts();
+        } elseif ($due <= -0.01) {
+            if (count($this->selectedPaymentMethods) !== 1) {
+                Notification::make()->title('Seleccioná cómo le devolvés la diferencia')->warning()->send();
+
+                return;
+            }
+
+            $paymentParts = [['method' => $this->selectedPaymentMethods[0], 'amount' => $due]];
+        } else {
+            $paymentParts = [];
+        }
+
+        $cashRegister = CashRegister::where('status', 'open')->first();
+
+        if (! $cashRegister) {
+            Notification::make()
+                ->title('No hay caja abierta')
+                ->body('Abrí una caja antes de modificar una venta.')
+                ->danger()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
+        $returns = [];
+
+        foreach ($this->editingSale->items as $item) {
+            $quantity = $this->returnQuantityFor($item);
+
+            if ($quantity > 0) {
+                $returns[$item->id] = $quantity;
+            }
+        }
+
+        try {
+            $sale = app(SaleModificationService::class)->modify(
+                $this->editingSaleId,
+                $returns,
+                $this->cartItems,
+                $paymentParts,
+                $cashRegister,
+                Auth::id(),
+                trim($this->notes) ?: null,
+            );
+        } catch (\RuntimeException $e) {
+            Notification::make()
+                ->title('No se pudo modificar la venta')
+                ->body($e->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $this->cartItems = [];
+        $this->returnQuantities = [];
+        $this->resetPayment();
+        $this->notes = '';
+        $this->lastSaleNumber = null;
+        // Vuelve al modo venta nueva (y saca ?venta= de la URL) para que la
+        // próxima compra no se sume por error a esta venta.
+        $this->editingSaleId = null;
+        unset($this->editingSale);
+
+        if ($this->printTicket) {
+            $ticket = app(SaleTicketEscPosBuilder::class)->build($sale);
+            $this->dispatch('print-escpos-ticket', content: $ticket);
+        }
+
+        $settlement = match (true) {
+            $due >= 0.01 => 'Se cobraron '.CashRegister::formatMoney($due).' de diferencia.',
+            $due <= -0.01 => 'Se devolvieron '.CashRegister::formatMoney(abs($due)).' de diferencia.',
+            default => 'Cambio sin diferencia de precio.',
+        };
+
+        Notification::make()
+            ->title("Venta {$sale->sale_number} modificada")
+            ->body($settlement.' Nuevo total: '.CashRegister::formatMoney((float) $sale->total).'. El stock fue actualizado.')
+            ->success()
+            ->persistent()
+            ->actions([
+                Action::make('viewSale')
+                    ->label('Ver venta')
+                    ->url(SaleResource::getUrl('edit', ['record' => $sale])),
+            ])
             ->send();
     }
 }

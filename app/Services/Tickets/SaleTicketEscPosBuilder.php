@@ -84,29 +84,23 @@ class SaleTicketEscPosBuilder
 
     private function paymentLines(Sale $sale): string
     {
-        $payments = $sale->payments;
+        // Agrupado por medio: una venta modificada puede tener varios pagos
+        // del mismo medio (en distintas cajas) o devoluciones.
+        $totals = $sale->paymentTotalsByMethod();
 
-        if ($payments->isEmpty()) {
-            $label = self::PAYMENT_LABELS[$sale->payment_method]
-                ?? PaymentMethods::label($sale->payment_method);
-
-            return 'Medio de pago: '.$this->sanitize($label)."\n";
-        }
-
-        if ($payments->count() === 1) {
-            $label = self::PAYMENT_LABELS[$payments->first()->method]
-                ?? PaymentMethods::label($payments->first()->method);
+        if (count($totals) <= 1) {
+            $method = array_key_first($totals) ?? $sale->payment_method;
+            $label = self::PAYMENT_LABELS[$method] ?? PaymentMethods::label($method);
 
             return 'Medio de pago: '.$this->sanitize($label)."\n";
         }
 
         $out = $this->sanitize('Pago mixto:')."\n";
 
-        foreach ($payments as $payment) {
-            $label = self::PAYMENT_LABELS[$payment->method]
-                ?? PaymentMethods::label($payment->method);
+        foreach ($totals as $method => $amount) {
+            $label = self::PAYMENT_LABELS[$method] ?? PaymentMethods::label($method);
 
-            $out .= $this->totalLine($label, (float) $payment->amount);
+            $out .= $this->totalLine($label, $amount);
         }
 
         return $out;

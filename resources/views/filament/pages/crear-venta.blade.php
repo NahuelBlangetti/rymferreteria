@@ -24,6 +24,42 @@
         </div>
     @endif
 
+    @php
+        $editingSale = $this->editingSale;
+        $amountDue = $editingSale ? $this->getAmountDue() : null;
+        $showPayment = $editingSale ? $this->hasPendingChanges() : count($cartItems) > 0;
+    @endphp
+
+    @if ($editingSale)
+        <div class="rounded-xl border border-info-200 bg-info-50 px-6 py-4 dark:border-info-800 dark:bg-info-950/30">
+            <div class="flex items-start gap-3">
+                <x-filament::icon
+                    icon="heroicon-o-arrow-path"
+                    class="h-6 w-6 shrink-0 text-info-600 dark:text-info-400"
+                />
+                <div class="flex-1">
+                    <p class="font-semibold text-info-800 dark:text-info-300">
+                        Modificando la venta {{ $editingSale->sale_number }}
+                        del {{ $editingSale->created_at->format('d/m/Y H:i') }}
+                        · total actual ${{ number_format((float) $editingSale->total, 2, ',', '.') }}
+                    </p>
+                    <p class="mt-1 text-sm text-info-700 dark:text-info-400">
+                        Marcá lo que devuelve el cliente y escaneá lo que se lleva. Se cobra o se devuelve solo la diferencia, en la caja abierta.
+                        <a
+                            href="{{ \App\Filament\Resources\Sales\SaleResource::getUrl('edit', ['record' => $editingSale]) }}"
+                            class="font-semibold underline hover:text-info-900 dark:hover:text-info-200"
+                        >Volver a la venta</a>
+                        ·
+                        <a
+                            href="{{ \App\Filament\Pages\CrearVenta::getUrl() }}"
+                            class="font-semibold underline hover:text-info-900 dark:hover:text-info-200"
+                        >Hacer una venta nueva</a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div
         class="grid grid-cols-1 gap-6 lg:grid-cols-5"
         x-data="{ ignoreProductSearchUntil: 0 }"
@@ -165,6 +201,69 @@
         ══════════════════════════════════════════ --}}
         <div class="flex flex-col gap-4 lg:col-span-2">
 
+            {{-- Modificación de venta: lo que devuelve el cliente --}}
+            @if ($editingSale)
+                <div class="fi-section rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
+                    <div class="fi-section-header flex items-center gap-3 px-6 py-4 border-b border-gray-200 dark:border-white/10">
+                        <x-filament::icon
+                            icon="heroicon-o-arrow-uturn-left"
+                            class="h-5 w-5 text-warning-500"
+                        />
+                        <h3 class="fi-section-header-heading text-base font-semibold text-gray-950 dark:text-white">
+                            Devuelve
+                        </h3>
+                    </div>
+                    <div class="px-6 py-4">
+                        <div class="divide-y divide-gray-100 dark:divide-white/10">
+                            @foreach ($editingSale->items as $saleItem)
+                                @php
+                                    $returnQuantity = $this->returnQuantityFor($saleItem);
+                                    $unitSuffix = \App\Models\Product::unitSuffix($saleItem->unit ?: $saleItem->product?->unit) ?: 'u.';
+                                @endphp
+                                <div wire:key="return-{{ $saleItem->id }}" class="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                                    <div class="flex-1 min-w-0">
+                                        <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
+                                            {{ $saleItem->product_name }}
+                                        </p>
+                                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                                            Compró {{ \App\Models\Product::formatQuantity($saleItem->quantity) }} {{ $unitSuffix }}
+                                            a ${{ number_format((float) $saleItem->unit_price, 2, ',', '.') }}
+                                            @if ($returnQuantity < (float) $saleItem->quantity)
+                                                ·
+                                                <button
+                                                    type="button"
+                                                    wire:click="returnWholeLine({{ $saleItem->id }})"
+                                                    class="font-medium text-primary-600 hover:text-primary-500 dark:text-primary-400"
+                                                >Devuelve todo</button>
+                                            @endif
+                                        </p>
+                                    </div>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max="{{ (float) $saleItem->quantity }}"
+                                        step="{{ $saleItem->isFractional() ? '0.001' : '1' }}"
+                                        wire:model.live.debounce.400ms="returnQuantities.{{ $saleItem->id }}"
+                                        placeholder="0"
+                                        aria-label="Cantidad que devuelve de {{ $saleItem->product_name }}"
+                                        class="fi-input w-20 shrink-0 rounded border border-gray-300 bg-gray-50 px-1.5 py-1 text-center text-sm font-semibold text-gray-900 dark:border-white/20 dark:bg-white/5 dark:text-white"
+                                    />
+                                    <div class="w-24 text-right shrink-0">
+                                        <span @class([
+                                            'text-sm font-semibold',
+                                            'text-warning-600 dark:text-warning-400' => $returnQuantity > 0,
+                                            'text-gray-300 dark:text-gray-600' => $returnQuantity <= 0,
+                                        ])>
+                                            −${{ number_format($returnQuantity > 0 ? $saleItem->returnCredit($returnQuantity) : 0, 2, ',', '.') }}
+                                        </span>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+            @endif
+
             {{-- Carrito --}}
             <div class="fi-section rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
                 <div class="fi-section-header flex items-center justify-between gap-3 px-6 py-4 border-b border-gray-200 dark:border-white/10">
@@ -174,7 +273,7 @@
                             class="h-5 w-5 text-primary-500"
                         />
                         <h3 class="fi-section-header-heading text-base font-semibold text-gray-950 dark:text-white">
-                            Carrito
+                            {{ $editingSale ? 'Se lleva' : 'Carrito' }}
                             @if (count($cartItems) > 0)
                                 <span class="ml-1 inline-flex items-center rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-950/60 dark:text-primary-300">
                                     {{ number_format($this->getCartCount(), $this->getCartCount() == (int) $this->getCartCount() ? 0 : 3, ',', '.') }} unid.
@@ -199,7 +298,11 @@
                         <div class="py-8 text-center">
                             <x-filament::icon icon="heroicon-o-shopping-cart" class="mx-auto h-10 w-10 text-gray-300 dark:text-gray-600" />
                             <p class="mt-3 text-sm text-gray-400 dark:text-gray-500">
-                                El carrito está vacío.<br>Buscá o escaneá un producto arriba.
+                                @if ($editingSale)
+                                    Buscá o escaneá lo que se lleva.<br>Si solo devuelve, dejalo vacío.
+                                @else
+                                    El carrito está vacío.<br>Buscá o escaneá un producto arriba.
+                                @endif
                             </p>
                         </div>
                     @else
@@ -257,7 +360,7 @@
                         {{-- Total --}}
                         <div class="mt-4 rounded-lg bg-gray-50 dark:bg-white/5 px-4 py-3">
                             <div class="flex items-center justify-between">
-                                <span class="text-sm font-medium text-gray-600 dark:text-gray-300">Total</span>
+                                <span class="text-sm font-medium text-gray-600 dark:text-gray-300">{{ $editingSale ? 'Se lleva' : 'Total' }}</span>
                                 <span class="text-xl font-bold text-gray-900 dark:text-white">
                                     ${{ number_format($this->getSubtotal(), 2, ',', '.') }}
                                 </span>
@@ -268,7 +371,10 @@
             </div>
 
             {{-- Método de pago + Confirmar --}}
-            @if (count($cartItems) > 0)
+            @if ($showPayment)
+                @php
+                    $settlesDifference = $editingSale === null || abs($amountDue) >= 0.01;
+                @endphp
                 <div class="fi-section rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
                     <div class="fi-section-header flex items-center gap-3 px-6 py-4 border-b border-gray-200 dark:border-white/10">
                         <x-filament::icon
@@ -276,14 +382,54 @@
                             class="h-5 w-5 text-primary-500"
                         />
                         <h3 class="fi-section-header-heading text-base font-semibold text-gray-950 dark:text-white">
-                            Método de pago
+                            @if ($editingSale === null)
+                                Método de pago
+                            @elseif ($amountDue >= 0.01)
+                                Cobro de la diferencia
+                            @elseif ($amountDue <= -0.01)
+                                Devolución de la diferencia
+                            @else
+                                Confirmar cambio
+                            @endif
                         </h3>
                     </div>
                     <div class="px-6 py-4 flex flex-col gap-4">
 
+                        @if ($editingSale)
+                            <div class="rounded-lg bg-gray-50 px-4 py-3 text-sm dark:bg-white/5">
+                                <div class="flex justify-between text-gray-600 dark:text-gray-300">
+                                    <span>Se lleva</span>
+                                    <span>${{ number_format($this->getSubtotal(), 2, ',', '.') }}</span>
+                                </div>
+                                <div class="flex justify-between text-gray-600 dark:text-gray-300">
+                                    <span>Devuelve</span>
+                                    <span>−${{ number_format($this->getReturnCredit(), 2, ',', '.') }}</span>
+                                </div>
+                                <div class="mt-2 flex items-center justify-between border-t border-gray-200 pt-2 dark:border-white/10">
+                                    <span class="font-medium text-gray-700 dark:text-gray-200">
+                                        @if ($amountDue >= 0.01)
+                                            A cobrar
+                                        @elseif ($amountDue <= -0.01)
+                                            A devolver
+                                        @else
+                                            Sin diferencia
+                                        @endif
+                                    </span>
+                                    <span class="text-xl font-bold text-gray-900 dark:text-white">
+                                        ${{ number_format(abs($amountDue), 2, ',', '.') }}
+                                    </span>
+                                </div>
+                            </div>
+                        @endif
+
+                        @if ($settlesDifference)
                         <p class="text-xs text-gray-500 dark:text-gray-400">
-                            Marcá uno o más medios. El total se actualiza según el medio elegido.
-                            Si hay más de uno, se usa el precio más alto de esos medios y se divide el total (pago mixto).
+                            @if ($editingSale && $amountDue <= -0.01)
+                                Elegí un medio para devolver la diferencia. Lo nuevo se cobra al precio de ese medio.
+                            @else
+                                Marcá uno o más medios. El total se actualiza según el medio elegido.
+                                Si hay más de uno, se usa el precio más alto de esos medios y se divide el total (pago mixto).
+                            @endif
                         </p>
 
                         {{-- Botones de método de pago (se pueden marcar varios) --}}
@@ -385,7 +531,7 @@
 
                                 @php
                                     $partsTotal = $this->getPaymentPartsTotal();
-                                    $saleTotal = $this->getSubtotal();
+                                    $saleTotal = $this->getChargeTotal();
                                     $remaining = round($saleTotal - $partsTotal, 2);
                                 @endphp
 
@@ -403,6 +549,7 @@
                                     @endif
                                 </p>
                             </div>
+                        @endif
                         @endif
 
                         {{-- Notas opcionales --}}
@@ -429,15 +576,23 @@
                             type="button"
                             @class([
                                 'w-full rounded-xl px-6 py-4 text-base font-bold text-white shadow-md transition focus:outline-none focus:ring-4',
-                                'bg-primary-600 hover:bg-primary-500 focus:ring-primary-500/30 cursor-pointer' => $this->paymentCoversTotal(),
-                                'bg-gray-400 cursor-not-allowed' => ! $this->paymentCoversTotal(),
+                                'bg-primary-600 hover:bg-primary-500 focus:ring-primary-500/30 cursor-pointer' => $this->canConfirm(),
+                                'bg-gray-400 cursor-not-allowed' => ! $this->canConfirm(),
                             ])
-                            @if (! $this->paymentCoversTotal()) disabled @endif
+                            @if (! $this->canConfirm()) disabled @endif
                         >
                             <span wire:loading.remove wire:target="confirmSale">
                                 <span class="flex items-center justify-center gap-2">
                                     <x-filament::icon icon="heroicon-o-check-circle" class="h-5 w-5" />
-                                    Confirmar venta · ${{ number_format($this->getSubtotal(), 2, ',', '.') }}
+                                    @if ($editingSale && $amountDue >= 0.01)
+                                        Confirmar · cobrar ${{ number_format($amountDue, 2, ',', '.') }}
+                                    @elseif ($editingSale && $amountDue <= -0.01)
+                                        Confirmar · devolver ${{ number_format(abs($amountDue), 2, ',', '.') }}
+                                    @elseif ($editingSale)
+                                        Confirmar cambio sin diferencia
+                                    @else
+                                        Confirmar venta · ${{ number_format($this->getSubtotal(), 2, ',', '.') }}
+                                    @endif
                                 </span>
                             </span>
                             <span wire:loading wire:target="confirmSale">
@@ -445,9 +600,9 @@
                             </span>
                         </button>
 
-                        @if ($selectedPaymentMethods !== [])
+                        @if ($selectedPaymentMethods !== [] && $settlesDifference)
                             <p class="text-center text-xs text-gray-500 dark:text-gray-400">
-                                Pago:
+                                {{ $editingSale && $amountDue <= -0.01 ? 'Devolución:' : 'Pago:' }}
                                 <strong class="text-gray-700 dark:text-gray-200">
                                     @if (count($selectedPaymentMethods) === 1)
                                         {{ match($selectedPaymentMethods[0]) {
