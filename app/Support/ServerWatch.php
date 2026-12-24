@@ -15,6 +15,16 @@ final class ServerWatch
 
     public const REMINDER_SECONDS = 1800;
 
+    /** Tareas programadas simultáneas que se consideran acumuladas. */
+    public const STACKED_SCHEDULERS = 5;
+
+    /** Solo se cierran las que llevan más de este tiempo. */
+    public const STALE_SCHEDULER_SECONDS = 300;
+
+    public const REPAIR_INTERVAL_SECONDS = 900;
+
+    public const REPAIRS_PER_DAY = 3;
+
     /**
      * @param  array<string, mixed>  $sample
      * @return array<string, string> problema => explicación
@@ -47,7 +57,7 @@ final class ServerWatch
             $problems['disco'] = "Disco casi lleno ({$sample['disk_used_pct']}%)";
         }
 
-        if ($sample['schedulers'] >= 5) {
+        if ($sample['schedulers'] >= self::STACKED_SCHEDULERS) {
             $problems['tareas'] = "Hay {$sample['schedulers']} tareas programadas acumuladas";
         }
 
@@ -91,6 +101,90 @@ final class ServerWatch
             ],
             'event' => $event,
         ];
+    }
+
+    /**
+     * Elige la reparación automática, si corresponde y no se superaron los límites.
+     *
+     * @param  array<string, mixed>  $state  estado propio de las reparaciones
+     * @param  array<string, mixed>  $sample
+     * @return array{state: array<string, mixed>, action: ?string, exhausted: bool}
+     */
+    public static function repair(array $state, array $sample, int $now, bool $canReloadPhp): array
+    {
+        // Sin respuesta o cortado por nginx/Cloudflare. Un 500 es un error de la app y un 503
+        // puede ser mantenimiento: recargar PHP no los arregla.
+        $unresponsive = in_array($sample['web_status'], [0, 502, 504, 520, 522, 524], true)
+            ? ($state['unresponsive'] ?? 0) + 1
+            : 0;
+        $stacked = $sample['schedulers'] >= self::STACKED_SCHEDULERS ? ($state['stacked'] ?? 0) + 1 : 0;
+        $done = array_values(array_filter($state['done'] ?? [], fn (int $at): bool => $at > $now - 86400));
+
+        $action = null;
+        if ($stacked >= self::CONFIRMATIONS && $sample['stale_schedulers'] > 0) {
+            $action = 'cerrar_tareas';
+        } elseif ($canReloadPhp && $unresponsive >= 3 && $sample['db_ms'] !== null) {
+            $action = 'recargar_php';
+        }
+
+        $exhausted = false;
+        $exhaustedAt = $state['exhausted_at'] ?? null;
+        if ($action !== null && count($done) >= self::REPAIRS_PER_DAY) {
+            $exhausted = $exhaustedAt === null || $exhaustedAt <= $now - 86400;
+            $exhaustedAt = $exhausted ? $now : $exhaustedAt;
+            $action = null;
+        } elseif ($action !== null && $done !== [] && $now - max($done) < self::REPAIR_INTERVAL_SECONDS) {
+            $action = null;
+        }
+
+        if ($action !== null) {
+            $done[] = $now;
+        }
+
+        return [
+            'state' => [
+                'unresponsive' => $unresponsive,
+                'stacked' => $stacked,
+                'done' => $done,
+                'exhausted_at' => $exhaustedAt,
+            ],
+            'action' => $action,
+            'exhausted' => $exhausted,
+        ];
+    }
+
+    /** @param  array{command: string}  $process */
+    public static function isScheduler(array $process): bool
+    {
+        return preg_match('~^\S*php[\d.]* (?:\S+ )*\S*artisan schedule:run(?: |$)~', $process['command']) === 1;
+    }
+
+    /**
+     * Tareas programadas viejas junto con los procesos que lanzaron: cerrar solo la tarea
+     * principal dejaría a sus hijos trabajando.
+     *
+     * @param  array<int, array{ppid: int, age: int, command: string}>  $processes  por PID
+     * @return list<int>
+     */
+    public static function staleSchedulers(array $processes): array
+    {
+        $pids = [];
+        foreach ($processes as $pid => $process) {
+            if ($process['age'] > self::STALE_SCHEDULER_SECONDS && self::isScheduler($process)) {
+                $pids[$pid] = $pid;
+            }
+        }
+
+        do {
+            $before = count($pids);
+            foreach ($processes as $pid => $process) {
+                if (isset($pids[$process['ppid']])) {
+                    $pids[$pid] = $pid;
+                }
+            }
+        } while (count($pids) > $before);
+
+        return array_values($pids);
     }
 
     /**
