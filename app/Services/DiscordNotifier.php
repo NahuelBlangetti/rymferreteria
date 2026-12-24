@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -21,7 +22,7 @@ class DiscordNotifier
         }
 
         try {
-            $response = Http::timeout(10)->post($webhookUrl, [
+            $response = Http::connectTimeout(2)->timeout(4)->post($webhookUrl, [
                 'embeds' => [[
                     'title' => $title,
                     'description' => $description,
@@ -82,12 +83,25 @@ class DiscordNotifier
     public function notifyException(\Throwable $exception): void
     {
         $request = request();
+        $path = $this->pathOnly($request?->fullUrl());
 
+        // Un aviso cada 5 minutos por error y ruta: en una caída se repite en cada petición
+        // y el envío demora la respuesta. En archivo, porque la base puede ser lo que falla.
+        $cacheKey = 'discord-exception:'.sha1($exception::class.$path.$exception->getFile().$exception->getLine());
+
+        if (! $this->firstInWindow($cacheKey)) {
+            return;
+        }
+
+        // Sin el mensaje: el de una consulta incluye datos de clientes.
         $description = sprintf(
-            "**Tipo:** %s\n**Ruta:** %s\n**Método:** %s",
+            "**Tipo:** %s\n**Código:** %s\n**Ruta:** %s\n**Método:** %s\n**Origen:** %s:%d\n_Se repite como máximo cada 5 minutos._",
             $exception::class,
-            $this->pathOnly($request?->fullUrl()),
+            $exception->getCode(),
+            $path,
             $request?->method() ?? '—',
+            basename($exception->getFile()),
+            $exception->getLine(),
         );
 
         if ($exception instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) {
@@ -99,6 +113,15 @@ class DiscordNotifier
             $description,
             0xED4245,
         );
+    }
+
+    private function firstInWindow(string $cacheKey): bool
+    {
+        try {
+            return Cache::store('file')->add($cacheKey, true, now()->addMinutes(5));
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     private function pathOnly(?string $url): string

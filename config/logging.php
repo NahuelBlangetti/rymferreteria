@@ -127,6 +127,13 @@ return [
             'path' => storage_path('logs/laravel.log'),
         ],
 
+        'lentas' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/lentas.log'),
+            'level' => 'info',
+            'days' => 30,
+        ],
+
         'imports' => [
             'driver' => 'daily',
             'path' => storage_path('logs/imports.log'),

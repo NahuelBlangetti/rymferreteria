@@ -35,11 +35,10 @@ class NotifyHttpErrorsToDiscord
             sha1($request->path())
         );
 
-        if (Cache::has($cacheKey)) {
+        // Caché en archivo: con la base caída, la de base de datos fallaría acá.
+        if (! Cache::store('file')->add($cacheKey, true, now()->addMinutes(5))) {
             return $response;
         }
-
-        Cache::put($cacheKey, true, now()->addMinutes(5));
 
         (new DiscordNotifier())->notifyHttpError(
             status: $status,
