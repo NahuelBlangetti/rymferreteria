@@ -5,7 +5,7 @@
  *
  * No carga Laravel a propósito: tiene que funcionar cuando la app está caída.
  * Cron (usuario forge):
- *   * * * * * flock -n /tmp/rym-vigia.lock timeout 170 php8.2 /home/forge/rymferreteria.on-forge.com/current/scripts/server/vigia.php
+ *   * * * * * flock -n /tmp/rym-vigia.lock timeout 170 php8.3 /home/forge/rymferreteria.on-forge.com/current/scripts/server/vigia.php
  *
  * Reparaciones (como máximo una cada 15 minutos y tres por día):
  *   - cierra las tareas programadas acumuladas que llevan más de 5 minutos;
@@ -274,7 +274,8 @@ if ($repair['action'] === 'cerrar_tareas') {
             .($worked ? '' : "\nHace falta revisarlo."),
     ];
 } elseif ($repair['action'] === 'recargar_php') {
-    exec('sudo -n /usr/sbin/service php8.2-fpm reload 2>&1', $output, $exitCode);
+    // El cron corre con la misma versión de PHP que el sitio.
+    exec(sprintf('sudo -n /usr/sbin/service php%d.%d-fpm reload 2>&1', PHP_MAJOR_VERSION, PHP_MINOR_VERSION), $output, $exitCode);
     sleep(5);
     $curl = curl_init(rtrim($env['APP_URL'] ?? '', '/').'/up');
     curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 12]);
